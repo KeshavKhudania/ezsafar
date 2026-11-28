@@ -69,6 +69,7 @@ $fCity = get_setting('primary_city', HUB_PRIMARY_CITY);
                     <li><a href="<?= BASE_URL ?>/buy-cars.php" class="hover:text-primary">Easy Low-EMI Financing</a></li>
                     <li><a href="<?= BASE_URL ?>/buy-cars.php" class="hover:text-primary">Free Haryana RC Transfer</a></li>
                     <li><a href="<?= BASE_URL ?>/blog.php" class="hover:text-primary font-bold text-primary">Knowledge Hub &amp; Guides</a></li>
+                    <li><a href="<?= BASE_URL ?>/contact-us.php" class="hover:text-primary font-semibold">Contact Us &amp; Support</a></li>
                 </ul>
             </div>
 

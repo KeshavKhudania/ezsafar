@@ -29,27 +29,121 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             set_flash('error', "Name and phone number are required.");
         }
+    } elseif ($action === 'delete_inquiry') {
+        $inquiryId = (int)($_POST['id'] ?? 0);
+        if ($inquiryId > 0) {
+            $stmt = $db->prepare("DELETE FROM inquiries WHERE id = ?");
+            $stmt->execute([$inquiryId]);
+            set_flash('warning', "Inquiry #$inquiryId deleted.");
+        }
     }
 
     header('Location: ' . BASE_URL . '/admin/inquiries.php');
     exit;
 }
 
-$adminTitle = "Inquiries & Test Drives";
+$adminTitle = "Contact Queries & Inquiries";
 require_once __DIR__ . '/includes/admin-header.php';
 
-$inquiries = $db->query("SELECT i.*, u.title as car_title, u.image_url as car_image 
-                         FROM inquiries i 
-                         LEFT JOIN used_cars u ON i.car_id = u.id 
-                         ORDER BY i.id DESC")->fetchAll();
+// Stats
+$totalInq = (int)$db->query("SELECT COUNT(*) FROM inquiries")->fetchColumn();
+$newInq   = (int)$db->query("SELECT COUNT(*) FROM inquiries WHERE status = 'New'")->fetchColumn();
+$contactedInq = (int)$db->query("SELECT COUNT(*) FROM inquiries WHERE status = 'Contacted'")->fetchColumn();
+$resolvedInq  = (int)$db->query("SELECT COUNT(*) FROM inquiries WHERE status IN ('Resolved', 'Closed')")->fetchColumn();
+
+// Filters
+$typeFilter   = sanitize($_GET['type'] ?? '');
+$statusFilter = sanitize($_GET['status'] ?? '');
+$search       = sanitize($_GET['q'] ?? '');
+
+$where = ["1=1"];
+$params = [];
+if (!empty($typeFilter)) {
+    $where[] = "i.inquiry_type = ?";
+    $params[] = $typeFilter;
+}
+if (!empty($statusFilter)) {
+    $where[] = "i.status = ?";
+    $params[] = $statusFilter;
+}
+if (!empty($search)) {
+    $where[] = "(i.name LIKE ? OR i.phone LIKE ? OR i.email LIKE ? OR i.message LIKE ?)";
+    $params[] = "%$search%";
+    $params[] = "%$search%";
+    $params[] = "%$search%";
+    $params[] = "%$search%";
+}
+
+$whereSql = implode(" AND ", $where);
+$stmt = $db->prepare("SELECT i.*, u.title as car_title, u.image_url as car_image 
+                      FROM inquiries i 
+                      LEFT JOIN used_cars u ON i.car_id = u.id 
+                      WHERE $whereSql
+                      ORDER BY i.id DESC");
+$stmt->execute($params);
+$inquiries = $stmt->fetchAll();
 ?>
 
 <!-- Header -->
 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
     <div>
-        <h3 class="text-xl font-bold text-slate-800">Inquiries &amp; Test Drive Requests (<?= count($inquiries) ?>)</h3>
-        <p class="text-xs text-slate-500">Respond to customer test drives and update inquiry details.</p>
+        <h3 class="text-xl font-bold text-slate-800">Contact Queries, Inquiries &amp; Test Drives (<?= $totalInq ?>)</h3>
+        <p class="text-xs text-slate-500">Manage customer messages submitted via the Contact Us page, rental queries, and test drive requests.</p>
     </div>
+    <a href="<?= BASE_URL ?>/contact-us.php" target="_blank" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 self-start">
+        <span>Open Contact Form</span>
+        <span class="material-symbols-outlined text-sm">open_in_new</span>
+    </a>
+</div>
+
+<!-- Stats Row -->
+<div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+    <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm">
+        <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Queries</div>
+        <div class="text-2xl font-black text-slate-800 mt-1"><?= $totalInq ?></div>
+    </div>
+    <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm">
+        <div class="text-[11px] font-bold text-rose-600 uppercase tracking-wider">New / Unread</div>
+        <div class="text-2xl font-black text-rose-700 mt-1"><?= $newInq ?></div>
+    </div>
+    <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm">
+        <div class="text-[11px] font-bold text-blue-600 uppercase tracking-wider">Contacted</div>
+        <div class="text-2xl font-black text-blue-700 mt-1"><?= $contactedInq ?></div>
+    </div>
+    <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm">
+        <div class="text-[11px] font-bold text-emerald-600 uppercase tracking-wider">Resolved / Closed</div>
+        <div class="text-2xl font-black text-emerald-700 mt-1"><?= $resolvedInq ?></div>
+    </div>
+</div>
+
+<!-- Filter Bar -->
+<div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm mb-6 flex flex-col md:flex-row items-center justify-between gap-4 text-xs">
+    <form action="" method="GET" class="flex flex-wrap items-center gap-3 w-full md:w-auto">
+        <select name="type" onchange="this.form.submit()" class="px-3 py-2 rounded-xl border border-slate-300 font-semibold text-slate-700 focus:outline-none">
+            <option value="">All Query Types</option>
+            <option value="General" <?= ($typeFilter === 'General') ? 'selected' : '' ?>>General / Contact Us</option>
+            <option value="Rental Inquiry" <?= ($typeFilter === 'Rental Inquiry') ? 'selected' : '' ?>>Rental Inquiry</option>
+            <option value="Used Car Purchase" <?= ($typeFilter === 'Used Car Purchase') ? 'selected' : '' ?>>Used Car Purchase</option>
+            <option value="Test Drive" <?= ($typeFilter === 'Test Drive') ? 'selected' : '' ?>>Test Drive</option>
+            <option value="Corporate" <?= ($typeFilter === 'Corporate') ? 'selected' : '' ?>>Corporate</option>
+        </select>
+
+        <select name="status" onchange="this.form.submit()" class="px-3 py-2 rounded-xl border border-slate-300 font-semibold text-slate-700 focus:outline-none">
+            <option value="">All Statuses</option>
+            <option value="New" <?= ($statusFilter === 'New') ? 'selected' : '' ?>>New</option>
+            <option value="Contacted" <?= ($statusFilter === 'Contacted') ? 'selected' : '' ?>>Contacted</option>
+            <option value="Resolved" <?= ($statusFilter === 'Resolved') ? 'selected' : '' ?>>Resolved</option>
+            <option value="Closed" <?= ($statusFilter === 'Closed') ? 'selected' : '' ?>>Closed</option>
+        </select>
+
+        <input type="text" name="q" value="<?= htmlspecialchars($search) ?>" placeholder="Search name, phone, email, message..." class="px-3 py-2 rounded-xl border border-slate-300 font-medium text-slate-700 w-full sm:w-60 focus:outline-none"/>
+
+        <button type="submit" class="px-4 py-2 rounded-xl bg-slate-800 text-white font-bold hover:bg-slate-900">Filter</button>
+        <?php if (!empty($typeFilter) || !empty($statusFilter) || !empty($search)): ?>
+            <a href="<?= BASE_URL ?>/admin/inquiries.php" class="px-3 py-2 rounded-xl bg-slate-100 text-slate-600 font-bold hover:bg-slate-200">Clear</a>
+        <?php endif; ?>
+    </form>
+    <div class="text-slate-400 font-semibold">Showing <?= count($inquiries) ?> queries</div>
 </div>
 
 <!-- Table -->
@@ -100,8 +194,8 @@ $inquiries = $db->query("SELECT i.*, u.title as car_title, u.image_url as car_im
                                 <?= $inq['preferred_date'] ? date('d M Y', strtotime($inq['preferred_date'])) : 'Anytime' ?>
                             </div>
                         </td>
-                        <td class="p-4 max-w-xs">
-                            <p class="text-slate-600 truncate" title="<?= htmlspecialchars($inq['message'] ?? '') ?>">
+                        <td class="p-4 max-w-sm">
+                            <p class="text-slate-600 line-clamp-2 leading-relaxed" title="<?= htmlspecialchars($inq['message'] ?? '') ?>">
                                 <?= htmlspecialchars($inq['message'] ?? 'No message provided.') ?>
                             </p>
                         </td>
@@ -111,9 +205,18 @@ $inquiries = $db->query("SELECT i.*, u.title as car_title, u.image_url as car_im
                             </span>
                         </td>
                         <td class="p-4 text-right">
-                            <button type="button" onclick="openEditInquiryModal(<?= htmlspecialchars(json_encode($inq)) ?>)" class="p-1.5 rounded-lg text-slate-500 hover:text-primary hover:bg-slate-100" title="Edit Inquiry / Response">
-                                <span class="material-symbols-outlined text-base">edit_note</span>
-                            </button>
+                            <div class="flex items-center justify-end gap-1">
+                                <button type="button" onclick="openEditInquiryModal(<?= htmlspecialchars(json_encode($inq)) ?>)" class="p-1.5 rounded-lg text-slate-500 hover:text-primary hover:bg-slate-100" title="View / Edit Inquiry">
+                                    <span class="material-symbols-outlined text-base">edit_note</span>
+                                </button>
+                                <form action="" method="POST" onsubmit="return confirm('Delete this inquiry permanently?')" class="inline">
+                                    <input type="hidden" name="action" value="delete_inquiry"/>
+                                    <input type="hidden" name="id" value="<?= $inq['id'] ?>"/>
+                                    <button type="submit" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50" title="Delete Inquiry">
+                                        <span class="material-symbols-outlined text-base">delete</span>
+                                    </button>
+                                </form>
+                            </div>
                         </td>
                     </tr>
                 <?php endforeach; ?>

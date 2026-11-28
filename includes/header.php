@@ -231,6 +231,9 @@ $phoneWhatsapp = get_setting('contact_whatsapp', PHONE_WHATSAPP);
                     <a href="<?= BASE_URL ?>/blog.php" class="px-3.5 py-2 font-semibold text-sm rounded-lg transition-all <?= ($currentPage === 'blog.php' || $currentPage === 'blog-post.php') ? 'text-primary bg-surface-container' : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container' ?>">
                         Blog &amp; Guides
                     </a>
+                    <a href="<?= BASE_URL ?>/contact-us.php" class="px-3.5 py-2 font-semibold text-sm rounded-lg transition-all <?= ($currentPage === 'contact-us.php') ? 'text-primary bg-surface-container' : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container' ?>">
+                        Contact Us
+                    </a>
                 </nav>
             </div>
 
@@ -267,6 +270,7 @@ $phoneWhatsapp = get_setting('contact_whatsapp', PHONE_WHATSAPP);
             <a href="<?= BASE_URL ?>/buy-cars.php" class="block px-3 py-2.5 rounded-lg text-sm font-semibold <?= ($currentPage === 'buy-cars.php') ? 'text-primary bg-surface-container' : 'text-on-surface hover:bg-surface-container' ?>">Buy Certified Used Cars</a>
             <a href="<?= BASE_URL ?>/sell-your-car.php" class="block px-3 py-2.5 rounded-lg text-sm font-semibold <?= ($currentPage === 'sell-your-car.php') ? 'text-primary bg-surface-container' : 'text-on-surface hover:bg-surface-container' ?>">Sell Your Car (Instant Payment)</a>
             <a href="<?= BASE_URL ?>/blog.php" class="block px-3 py-2.5 rounded-lg text-sm font-semibold <?= ($currentPage === 'blog.php' || $currentPage === 'blog-post.php') ? 'text-primary bg-surface-container' : 'text-on-surface hover:bg-surface-container' ?>">Blog &amp; Knowledge Hub</a>
+            <a href="<?= BASE_URL ?>/contact-us.php" class="block px-3 py-2.5 rounded-lg text-sm font-semibold <?= ($currentPage === 'contact-us.php') ? 'text-primary bg-surface-container' : 'text-on-surface hover:bg-surface-container' ?>">Contact Us</a>
             <div class="pt-3 border-t border-outline-variant/10 flex flex-col gap-2">
                 <a href="tel:<?= PHONE_SUPPORT ?>" class="flex items-center gap-2 text-sm text-primary font-semibold px-3 py-2 rounded-lg bg-surface-container">
                     <span class="material-symbols-outlined">call</span> Call Jind Hub: <?= PHONE_SUPPORT ?>

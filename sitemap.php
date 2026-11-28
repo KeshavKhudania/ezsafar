@@ -45,6 +45,12 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . PHP_EOL;
         <changefreq>daily</changefreq>
         <priority>0.8</priority>
     </url>
+    <url>
+        <loc><?= $siteUrl ?>/contact-us.php</loc>
+        <lastmod><?= date('Y-m-d') ?></lastmod>
+        <changefreq>monthly</changefreq>
+        <priority>0.7</priority>
+    </url>
 
     <!-- Rental Fleet Product URLs -->
     <?php
