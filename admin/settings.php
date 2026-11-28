@@ -201,8 +201,8 @@ $activeTab = sanitize($_GET['tab'] ?? 'general');
 
             <div>
                 <label class="block font-bold text-slate-600 uppercase mb-1">OpenGraph / WhatsApp Share Image URL</label>
-                <input type="url" name="settings[og_image_url]" value="<?= htmlspecialchars(get_setting('og_image_url')) ?>" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-mono text-slate-800 text-xs focus:outline-none focus:border-primary"/>
-                <p class="text-[11px] text-slate-400 mt-1">Image displayed when someone shares your link on WhatsApp, Facebook, or Twitter.</p>
+                <input type="text" name="settings[og_image_url]" value="<?= htmlspecialchars(get_setting('og_image_url')) ?>" placeholder="https://example.com/logo.png or /ezsafar/assets/images/logo.png" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-mono text-slate-800 text-xs focus:outline-none focus:border-primary"/>
+                <p class="text-[11px] text-slate-400 mt-1">Full URL or site-relative path for the preview image shared on WhatsApp, Facebook, or X.</p>
             </div>
 
             <div>
@@ -318,6 +318,15 @@ function updateSerpPreview() {
     document.getElementById('serp-title').innerText = titleVal || 'EzSafar - Premium Car Rentals';
     document.getElementById('serp-desc').innerText = descVal || 'Browse self drive cars in Jind';
 }
+
+// Auto-switch to the tab containing an invalid control so it is focusable
+document.querySelector('form')?.addEventListener('invalid', function(e) {
+    const tabContainer = e.target.closest('.settings-tab-content');
+    if (tabContainer && tabContainer.classList.contains('hidden')) {
+        const tabName = tabContainer.id.replace('tab-', '');
+        switchSettingsTab(tabName);
+    }
+}, true);
 </script>
 
 <?php require_once __DIR__ . '/includes/admin-footer.php'; ?>
