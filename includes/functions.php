@@ -137,3 +137,169 @@ function slugify(string $text): string {
     return empty($text) ? 'item-' . time() : $text;
 }
 
+/**
+ * Validate, resize, and efficiently compress an uploaded vehicle image.
+ * Saves transparent PNGs at compression level 9 and all other images as progressive JPEG (q=80).
+ */
+function handle_vehicle_image_upload(array $file, string $prefix = 'car'): array {
+    if (!isset($file['error']) || $file['error'] === UPLOAD_ERR_NO_FILE) {
+        return ['success' => false, 'error' => 'No image file was uploaded.'];
+    }
+    if ($file['error'] !== UPLOAD_ERR_OK) {
+        return ['success' => false, 'error' => 'File upload failed (error code ' . (int)$file['error'] . ').'];
+    }
+    if (($file['size'] ?? 0) > 10 * 1024 * 1024) {
+        return ['success' => false, 'error' => 'Image file must be under 10 MB.'];
+    }
+
+    $tmpPath = $file['tmp_name'] ?? '';
+    if (empty($tmpPath) || !is_uploaded_file($tmpPath)) {
+        return ['success' => false, 'error' => 'Invalid upload source.'];
+    }
+
+    $finfo = finfo_open(FILEINFO_MIME_TYPE);
+    $mime = $finfo ? finfo_file($finfo, $tmpPath) : '';
+    if ($finfo) {
+        finfo_close($finfo);
+    }
+
+    $allowedMimes = ['image/jpeg', 'image/png', 'image/gif'];
+    if (function_exists('imagecreatefromwebp')) {
+        $allowedMimes[] = 'image/webp';
+    }
+    if (!in_array($mime, $allowedMimes, true)) {
+        return ['success' => false, 'error' => 'Unsupported image format. Please upload a JPG, PNG, GIF, or WebP image.'];
+    }
+
+    $info = @getimagesize($tmpPath);
+    if (!$info || empty($info[0]) || empty($info[1])) {
+        return ['success' => false, 'error' => 'Uploaded file is not a valid image.'];
+    }
+
+    switch ($mime) {
+        case 'image/jpeg':
+            $src = @imagecreatefromjpeg($tmpPath);
+            break;
+        case 'image/png':
+            $src = @imagecreatefrompng($tmpPath);
+            break;
+        case 'image/gif':
+            $src = @imagecreatefromgif($tmpPath);
+            break;
+        case 'image/webp':
+            $src = @imagecreatefromwebp($tmpPath);
+            break;
+        default:
+            $src = false;
+    }
+
+    if (!$src) {
+        return ['success' => false, 'error' => 'Could not decode the uploaded image.'];
+    }
+
+    // Fix EXIF orientation on mobile JPEG photos
+    if ($mime === 'image/jpeg' && function_exists('exif_read_data')) {
+        $exif = @exif_read_data($tmpPath);
+        $orientation = (int)($exif['Orientation'] ?? 1);
+        if ($orientation === 3) {
+            $src = imagerotate($src, 180, 0);
+        } elseif ($orientation === 6) {
+            $src = imagerotate($src, -90, 0);
+        } elseif ($orientation === 8) {
+            $src = imagerotate($src, 90, 0);
+        }
+    }
+
+    $origW = imagesx($src);
+    $origH = imagesy($src);
+
+    // Resize proportionally to max 1280x960 for fast web delivery
+    $maxW = 1280;
+    $maxH = 960;
+    $scale = min($maxW / $origW, $maxH / $origH, 1.0);
+    $newW = max(1, (int)round($origW * $scale));
+    $newH = max(1, (int)round($origH * $scale));
+
+    // Detect whether PNG/GIF actually uses alpha transparency
+    $hasAlpha = false;
+    if ($mime === 'image/png' || $mime === 'image/webp') {
+        $stepX = max(1, (int)floor($origW / 24));
+        $stepY = max(1, (int)floor($origH / 24));
+        for ($x = 0; $x < $origW; $x += $stepX) {
+            for ($y = 0; $y < $origH; $y += $stepY) {
+                $rgba = imagecolorat($src, $x, $y);
+                $alpha = ($rgba >> 24) & 0x7F;
+                if ($alpha > 5) {
+                    $hasAlpha = true;
+                    break 2;
+                }
+            }
+        }
+    }
+
+    $dst = imagecreatetruecolor($newW, $newH);
+    if ($hasAlpha) {
+        imagealphablending($dst, false);
+        imagesavealpha($dst, true);
+        $transparent = imagecolorallocatealpha($dst, 255, 255, 255, 127);
+        imagefilledrectangle($dst, 0, 0, $newW, $newH, $transparent);
+    } else {
+        // Composite onto clean white background for JPEG output
+        $white = imagecolorallocate($dst, 255, 255, 255);
+        imagefilledrectangle($dst, 0, 0, $newW, $newH, $white);
+        imagealphablending($dst, true);
+    }
+
+    imagecopyresampled($dst, $src, 0, 0, 0, 0, $newW, $newH, $origW, $origH);
+    imagedestroy($src);
+
+    $targetDir = rtrim(UPLOAD_DIR, '/') . '/vehicles/';
+    if (!is_dir($targetDir)) {
+        mkdir($targetDir, 0775, true);
+    }
+
+    $safePrefix = preg_replace('/[^a-zA-Z0-9_-]/', '', $prefix) ?: 'car';
+    $token = date('Ymd-His') . '-' . bin2hex(random_bytes(4));
+
+    if ($hasAlpha) {
+        $filename = "{$safePrefix}-{$token}.png";
+        $destPath = $targetDir . $filename;
+        $saved = imagepng($dst, $destPath, 9);
+    } else {
+        $filename = "{$safePrefix}-{$token}.jpg";
+        $destPath = $targetDir . $filename;
+        imageinterlace($dst, true); // Progressive JPEG
+        $saved = imagejpeg($dst, $destPath, 80);
+    }
+    imagedestroy($dst);
+
+    if (!$saved || !file_exists($destPath)) {
+        return ['success' => false, 'error' => 'Failed to save compressed image to disk.'];
+    }
+
+    return [
+        'success' => true,
+        'url'     => rtrim(UPLOAD_URL, '/') . '/vehicles/' . $filename,
+        'path'    => $destPath,
+        'size'    => filesize($destPath),
+    ];
+}
+
+/**
+ * Safely remove a previously uploaded local vehicle image when replaced or deleted.
+ */
+function delete_uploaded_vehicle_image(?string $url): void {
+    if (empty($url)) {
+        return;
+    }
+    $prefix = rtrim(UPLOAD_URL, '/') . '/vehicles/';
+    if (strpos($url, $prefix) === 0) {
+        $filename = basename($url);
+        $fullPath = rtrim(UPLOAD_DIR, '/') . '/vehicles/' . $filename;
+        if (is_file($fullPath)) {
+            @unlink($fullPath);
+        }
+    }
+}
+
+

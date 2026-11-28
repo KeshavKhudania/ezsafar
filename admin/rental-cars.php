@@ -16,9 +16,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $deposit = (float)($_POST['security_deposit'] ?? 0);
         $freeKm = (int)($_POST['free_km_per_day'] ?? 250);
         $extraKm = (float)($_POST['extra_km_charge'] ?? 12);
-        $img = sanitize($_POST['image_url'] ?? '');
         $features = sanitize($_POST['features'] ?? '');
         $hub = sanitize($_POST['location_hub'] ?? 'Jind Central Mobility Hub');
+
+        $upload = handle_vehicle_image_upload($_FILES['image_file'] ?? [], 'rental');
+        if (!$upload['success']) {
+            set_flash('error', $upload['error']);
+            header('Location: ' . BASE_URL . '/admin/rental-cars.php');
+            exit;
+        }
+        $img = $upload['url'];
 
         // SEO Fields
         $slug = slugify(sanitize($_POST['slug'] ?? ''));
@@ -64,9 +71,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $deposit = (float)($_POST['security_deposit'] ?? 0);
         $freeKm = (int)($_POST['free_km_per_day'] ?? 250);
         $extraKm = (float)($_POST['extra_km_charge'] ?? 12);
-        $img = sanitize($_POST['image_url'] ?? '');
         $features = sanitize($_POST['features'] ?? '');
         $hub = sanitize($_POST['location_hub'] ?? 'Jind Central Mobility Hub');
+
+        // Keep existing image unless a new file is uploaded
+        $oldStmt = $db->prepare("SELECT image_url FROM rental_cars WHERE id = ? LIMIT 1");
+        $oldStmt->execute([$id]);
+        $oldImg = $oldStmt->fetchColumn() ?: sanitize($_POST['existing_image_url'] ?? '');
+        $img = $oldImg;
+        $newUploadedUrl = null;
+
+        if (isset($_FILES['image_file']) && ($_FILES['image_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $upload = handle_vehicle_image_upload($_FILES['image_file'], 'rental');
+            if (!$upload['success']) {
+                set_flash('error', $upload['error']);
+                header('Location: ' . BASE_URL . '/admin/rental-cars.php');
+                exit;
+            }
+            $img = $upload['url'];
+            $newUploadedUrl = $img;
+        }
         $rating = (float)($_POST['rating'] ?? 4.9);
         $trips = (int)($_POST['trips_count'] ?? 100);
         $avail = isset($_POST['is_available']) ? 1 : 0;
@@ -98,6 +122,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $deposit, $freeKm, $extraKm, $img, $features, $hub, $rating, 
                 $trips, $avail, $metaTitle, $metaDesc, $metaKeywords, $id
             ]);
+            if (!empty($newUploadedUrl) && $oldImg !== $newUploadedUrl) {
+                delete_uploaded_vehicle_image($oldImg);
+            }
             set_flash('success', "Vehicle '$name' (ID #$id) updated successfully with SEO settings.");
         } else {
             set_flash('error', "Failed to update: Required fields are missing.");
@@ -111,8 +138,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         set_flash('info', "Vehicle availability toggled.");
     } elseif ($action === 'delete') {
         $id = (int)($_POST['id'] ?? 0);
+        $oldStmt = $db->prepare("SELECT image_url FROM rental_cars WHERE id = ? LIMIT 1");
+        $oldStmt->execute([$id]);
+        $oldImg = $oldStmt->fetchColumn();
         $stmt = $db->prepare("DELETE FROM rental_cars WHERE id = ?");
         $stmt->execute([$id]);
+        delete_uploaded_vehicle_image($oldImg ?: null);
         set_flash('warning', "Vehicle deleted from the fleet.");
     }
 
@@ -227,9 +258,10 @@ $cars = $db->query("SELECT * FROM rental_cars ORDER BY id DESC")->fetchAll();
             </button>
         </div>
 
-        <form action="" method="POST" class="mt-5 space-y-4 text-xs">
+        <form action="" method="POST" enctype="multipart/form-data" class="mt-5 space-y-4 text-xs">
             <input type="hidden" name="action" value="edit"/>
             <input type="hidden" name="id" id="edit-id" value=""/>
+            <input type="hidden" name="existing_image_url" id="edit-img" value=""/>
 
             <div>
                 <label class="block font-bold text-slate-600 uppercase mb-1">Car Name &amp; Model *</label>
@@ -305,8 +337,14 @@ $cars = $db->query("SELECT * FROM rental_cars ORDER BY id DESC")->fetchAll();
             </div>
 
             <div>
-                <label class="block font-bold text-slate-600 uppercase mb-1">Image URL *</label>
-                <input type="url" name="image_url" id="edit-img" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono text-slate-800 focus:outline-none focus:border-primary"/>
+                <label class="block font-bold text-slate-600 uppercase mb-1">Vehicle Photo (Upload New Image)</label>
+                <div class="flex items-center gap-4 p-3 rounded-2xl bg-slate-50 border border-slate-200">
+                    <img id="edit-img-preview" src="" alt="Current Car Photo" class="w-24 h-16 object-contain rounded-xl bg-white border border-slate-200 p-1 shrink-0"/>
+                    <div class="flex-1 min-w-0">
+                        <input type="file" name="image_file" id="edit-img-file" accept="image/jpeg,image/png,image/gif,image/webp" onchange="previewCarImage(this, 'edit-img-preview')" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-primary file:text-white hover:file:bg-primary-container cursor-pointer"/>
+                        <p class="text-[10px] text-slate-400 mt-1">Leave empty to keep current image. Automatically resized &amp; compressed (JPG/PNG/WebP, max 10MB).</p>
+                    </div>
+                </div>
             </div>
 
             <div>
@@ -367,7 +405,7 @@ $cars = $db->query("SELECT * FROM rental_cars ORDER BY id DESC")->fetchAll();
             </button>
         </div>
 
-        <form action="" method="POST" class="mt-5 space-y-4 text-xs">
+        <form action="" method="POST" enctype="multipart/form-data" class="mt-5 space-y-4 text-xs">
             <input type="hidden" name="action" value="add"/>
 
             <div>
@@ -424,8 +462,14 @@ $cars = $db->query("SELECT * FROM rental_cars ORDER BY id DESC")->fetchAll();
             </div>
 
             <div>
-                <label class="block font-bold text-slate-600 uppercase mb-1">Image URL *</label>
-                <input type="url" name="image_url" required placeholder="https://..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono text-slate-800 focus:outline-none focus:border-primary"/>
+                <label class="block font-bold text-slate-600 uppercase mb-1">Vehicle Photo (Upload Image) *</label>
+                <div class="flex items-center gap-4 p-3 rounded-2xl bg-slate-50 border border-slate-200">
+                    <img id="add-img-preview" src="" alt="Preview" class="hidden w-24 h-16 object-contain rounded-xl bg-white border border-slate-200 p-1 shrink-0"/>
+                    <div class="flex-1 min-w-0">
+                        <input type="file" name="image_file" id="add-img-file" required accept="image/jpeg,image/png,image/gif,image/webp" onchange="previewCarImage(this, 'add-img-preview')" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-primary file:text-white hover:file:bg-primary-container cursor-pointer"/>
+                        <p class="text-[10px] text-slate-400 mt-1">Automatically resized &amp; compressed for fast web loading (JPG/PNG/WebP, max 10MB).</p>
+                    </div>
+                </div>
             </div>
 
             <div>
@@ -485,7 +529,9 @@ function openEditCarModal(car) {
     document.getElementById('edit-rating').value = car.rating || 4.9;
     document.getElementById('edit-trips').value = car.trips_count || 0;
     document.getElementById('edit-hub').value = car.location_hub || '';
-    document.getElementById('edit-img').value = car.image_url;
+    document.getElementById('edit-img').value = car.image_url || '';
+    document.getElementById('edit-img-preview').src = car.image_url || '';
+    document.getElementById('edit-img-file').value = '';
     document.getElementById('edit-features').value = car.features || '';
     document.getElementById('edit-slug').value = car.slug || '';
     document.getElementById('edit-meta-title').value = car.meta_title || '';
@@ -494,6 +540,18 @@ function openEditCarModal(car) {
     document.getElementById('edit-avail').checked = (parseInt(car.is_available) === 1);
 
     document.getElementById('edit-modal').classList.remove('hidden');
+}
+
+function previewCarImage(input, previewId) {
+    const img = document.getElementById(previewId);
+    if (input.files && input.files[0]) {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            img.src = e.target.result;
+            img.classList.remove('hidden');
+        };
+        reader.readAsDataURL(input.files[0]);
+    }
 }
 </script>
 
